@@ -1,6 +1,7 @@
 import sqlite3
 import hashlib
 from pathlib import Path
+import re
 
 class login:
     def __init__(self):
@@ -20,16 +21,30 @@ class login:
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     username TEXT UNIQUE NOT NULL,
                     password TEXT NOT NULL,
-                    phone_number TEXT CHECK(LENGTH(phone_number)=10)
+                    email TEXT UNIQUE NOT NULL
                 )
             ''')
+    def email_exists(self,email):
+        with self._get_connection() as conn:
+            cursor=conn.execute("SELECT * FROM users WHERE email=?",(email,))
+            return cursor.fetchall()
+        
+    def validate_email(self,email):
+        email_regex=r'^[a-zA-Z0-9,_%+-]+@[a-zA-Z0-9,-]+\.[a-zA-Z]{2,}$'
+        return re.match(email_regex,email) is not None
+    def Hash_email(self,email):
+        return hashlib.sha256(email.encode()).hexdigest()
 
-    def register_user(self, username, password, phone_number):
+    def register_user(self, username, password, email):
+        if not self.validate_email(email):
+            return False
+        if self.email_exists(email):
+            return False
         try:
             with self._get_connection() as conn:
                 conn.execute(
-                    "INSERT INTO USERS (username, password, phone_number) VALUES (?, ?, ?)",
-                    (username, self._hash_password(password), phone_number)
+                    "INSERT INTO USERS (username, password, email) VALUES (?, ?, ?)",
+                    (username, self._hash_password(password), self.Hash_email(email))
                 )
             return True
         except sqlite3.IntegrityError:
@@ -43,4 +58,5 @@ class login:
             return cursor.fetchone()
 
     def authenticate(self, username, password):
+        return bool(self.login_user(username, password))
         return bool(self.login_user(username, password))
