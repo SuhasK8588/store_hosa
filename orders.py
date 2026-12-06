@@ -17,12 +17,20 @@ class orders:
                 quantity INTEGER NOT NULL,
                 total_price REAL NOT NULL,
                 order_date TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                delivery_status TEXT DEFAULT 'Pending',
                 address TEXT NOT NULL,
                 FOREIGN KEY (user_id) REFERENCES USERS(id),
                 FOREIGN KEY (product_id) REFERENCES products(id)
                 
             )''')
-    def place_order(self, user_id, product_id, quantity, address):
+    def input_address(self,pin_code,city,state,country,phone_number,
+                      alternate_number,landmark,name):
+        address=f"{name}, {landmark}, {city}, {state}, {country} - {pin_code},Phone: {phone_number} , Alternate: {alternate_number}"
+        
+        return address
+    
+        
+    def place_order(self, user_id, product_id, quantity,address):
         products_db_path = str(Path(__file__).resolve().parent / "products.db")
         with self.get_connection() as conn:
             cursor = conn.cursor()
@@ -77,6 +85,10 @@ class orders:
                 cursor.execute('''DELETE FROM orders WHERE id=? and user_id=?''',(order_id,user_id))
                 return("order cancelled successfully")
             return("order not found or you are not authorized to cancel this order")
+        
+                           
+        
+            
         
                            
         
