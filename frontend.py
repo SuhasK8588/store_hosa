@@ -16,7 +16,7 @@ st.set_page_config(
 
 ADMIN_USERNAME = "suhas_k"
 ADMIN_PASSWORD = "Suhas@123"
-ADMIN_EMAIL = "suhas.admin@suhasstore.in"
+
 
 
 class AdminCredentials:
@@ -31,7 +31,7 @@ def get_services():
     prod = product()
     order_svc = orders(auth_user=auth)
     if not auth.authenticate(ADMIN_USERNAME, ADMIN_PASSWORD):
-        auth.register_user(ADMIN_USERNAME, ADMIN_PASSWORD, ADMIN_EMAIL)
+        auth.register_user(ADMIN_USERNAME, ADMIN_PASSWORD)
     return auth, prod, order_svc
 
 
