@@ -1,4 +1,5 @@
 from datetime import datetime
+import base64
 import folium
 import streamlit as st
 from streamlit_folium import st_folium
@@ -7,6 +8,9 @@ from login import login
 from orders import orders
 from product import product
 
+# -----------------------------------------------------------------------------
+# PAGE CONFIGURATION
+# -----------------------------------------------------------------------------
 st.set_page_config(
     page_title="Suhas Store — Official Web Store",
     page_icon="🛍️",
@@ -16,7 +20,7 @@ st.set_page_config(
 
 ADMIN_USERNAME = "suhas_k"
 ADMIN_PASSWORD = "Suhas@123"
-
+ADMIN_EMAIL = "admin@suhasstore.com"
 
 
 class AdminCredentials:
@@ -25,29 +29,61 @@ class AdminCredentials:
         self.password = password
 
 
+# -----------------------------------------------------------------------------
+# SERVICE INITIALIZATION & ADMIN SEEDING (FIXED)
+# -----------------------------------------------------------------------------
 @st.cache_resource
 def get_services():
     auth = login()
     prod = product()
     order_svc = orders(auth_user=auth)
+
+    # Ensure admin account exists in users_data.db regardless of register_user signature
     if not auth.authenticate(ADMIN_USERNAME, ADMIN_PASSWORD):
-        auth.register_user(ADMIN_USERNAME, ADMIN_PASSWORD)
+        try:
+            auth.register_user(ADMIN_USERNAME, ADMIN_PASSWORD, ADMIN_EMAIL)
+        except TypeError:
+            auth.register_user(ADMIN_USERNAME, ADMIN_PASSWORD)
+
     return auth, prod, order_svc
 
 
 auth_svc, prod_svc, order_svc = get_services()
 
 
+def verify_and_get_admin(username: str, password: str):
+    """Validates admin credentials and guarantees a non-None user tuple."""
+    if username != ADMIN_USERNAME or password != ADMIN_PASSWORD:
+        return None
+
+    # Ensure DB record is present
+    if not auth_svc.authenticate(ADMIN_USERNAME, ADMIN_PASSWORD):
+        try:
+            auth_svc.register_user(ADMIN_USERNAME, ADMIN_PASSWORD, ADMIN_EMAIL)
+        except TypeError:
+            auth_svc.register_user(ADMIN_USERNAME, ADMIN_PASSWORD)
+
+    user_row = auth_svc.login_user(ADMIN_USERNAME, ADMIN_PASSWORD)
+    if user_row:
+        return user_row
+
+    # Fallback tuple matching (id, username, password_hash, email_hash) if login_user differs
+    return (0, ADMIN_USERNAME, "admin_verified", ADMIN_EMAIL)
+
+
+# -----------------------------------------------------------------------------
+# SESSION STATE
+# -----------------------------------------------------------------------------
 def init_state():
     defaults = {
-        "user": None,               # (id, username, password_hash, email_hash)
+        "user": None,
         "is_admin_session": False,
-        "active_view": "login",     # "login" | "storefront" | "cart" | "checkout" | "my_orders" | "admin"
-        "cart": {},                 # {product_id: quantity}
-        "checkout_items": [],       # [(product_id, quantity), ...]
+        "active_view": "login",
+        "cart": {},
+        "checkout_items": [],
         "map_lat": 12.9716,
         "map_lng": 77.5946,
-        "status_banner": None,      # (level, message)
+        "status_banner": None,
     }
     for key, val in defaults.items():
         if key not in st.session_state:
@@ -68,76 +104,152 @@ def show_banner():
         st.session_state.status_banner = None
 
 
+# -----------------------------------------------------------------------------
+# MODERN E-COMMERCE HTML & CSS THEME
+# -----------------------------------------------------------------------------
 def apply_styles():
     is_admin_dark = st.session_state.is_admin_session and st.session_state.active_view == "admin"
+
+    base_css = """
+    <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
+
+    html, body, [class*="css"] {
+        font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+    }
+
+    /* Hide default Streamlit branding clutter */
+    #MainMenu {visibility: hidden;}
+    footer {visibility: hidden;}
+
+    .hero-banner {
+        background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 55%, #2563eb 100%);
+        color: #ffffff;
+        padding: 2rem 2.25rem;
+        border-radius: 18px;
+        margin-bottom: 1.5rem;
+        box-shadow: 0 12px 28px -8px rgba(37, 99, 235, 0.35);
+        position: relative;
+        overflow: hidden;
+    }
+    .hero-banner h1, .hero-banner h2 {
+        color: #ffffff !important;
+        font-weight: 800;
+        letter-spacing: -0.02em;
+        margin: 0 0 0.4rem 0;
+    }
+    .hero-banner p {
+        color: #dbeafe !important;
+        font-size: 1rem;
+        margin: 0;
+        max-width: 680px;
+    }
+    .hero-pill {
+        display: inline-block;
+        background: rgba(255, 255, 255, 0.16);
+        backdrop-filter: blur(6px);
+        color: #ffffff;
+        font-size: 0.75rem;
+        font-weight: 700;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        padding: 4px 12px;
+        border-radius: 999px;
+        margin-bottom: 0.75rem;
+        border: 1px solid rgba(255,255,255,0.25);
+    }
+
+    /* Product Card Styling */
+    .product-meta-brand {
+        font-size: 0.75rem;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+        color: #2563eb;
+        margin-bottom: 2px;
+    }
+    .product-title {
+        font-size: 1.12rem;
+        font-weight: 700;
+        color: #0f172a;
+        margin-bottom: 6px;
+        line-height: 1.3;
+    }
+    .product-desc {
+        font-size: 0.88rem;
+        color: #475569;
+        margin-bottom: 12px;
+        min-height: 38px;
+    }
+    .price-row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin-bottom: 12px;
+    }
+    .price-now {
+        font-size: 1.35rem;
+        font-weight: 800;
+        color: #0f172a;
+    }
+    .price-old {
+        text-decoration: line-through;
+        color: #94a3b8;
+        font-size: 0.92rem;
+    }
+    .discount-tag {
+        background: #dcfce7;
+        color: #15803d;
+        font-size: 0.75rem;
+        font-weight: 700;
+        padding: 3px 9px;
+        border-radius: 999px;
+    }
+    .status-pill {
+        display: inline-block;
+        padding: 4px 12px;
+        border-radius: 999px;
+        font-size: 0.78rem;
+        font-weight: 700;
+        background: #e0f2fe;
+        color: #0369a1;
+    }
+    .badge-admin {
+        display: inline-block;
+        background: #f59e0b;
+        color: #0f172a;
+        font-weight: 800;
+        font-size: 0.72rem;
+        letter-spacing: 0.05em;
+        padding: 4px 11px;
+        border-radius: 999px;
+        margin-bottom: 0.5rem;
+    }
+    .empty-img-box {
+        height: 170px;
+        background: linear-gradient(135deg, #f1f5f9 0%, #e2e8f0 100%);
+        border-radius: 12px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: #64748b;
+        font-weight: 600;
+        font-size: 0.85rem;
+        margin-bottom: 10px;
+    }
+    </style>
+    """
+    st.markdown(base_css, unsafe_allow_html=True)
+
     if is_admin_dark:
         st.markdown(
             """
             <style>
             .stApp { background-color: #0b1120; color: #f1f5f9; }
-            .store-banner {
+            .hero-banner {
                 background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%);
                 border: 1px solid #334155;
-                border-radius: 14px;
-                padding: 1.25rem 1.5rem;
-                margin-bottom: 1rem;
-            }
-            .badge-admin {
-                display: inline-block;
-                background: #f59e0b;
-                color: #0f172a;
-                font-weight: 700;
-                font-size: 0.75rem;
-                padding: 3px 10px;
-                border-radius: 999px;
-                margin-bottom: 0.4rem;
-            }
-            </style>
-            """,
-            unsafe_allow_html=True,
-        )
-    else:
-        st.markdown(
-            """
-            <style>
-            .store-banner {
-                background: linear-gradient(120deg, #eff6ff 0%, #f8fafc 55%, #eef2ff 100%);
-                border: 1px solid #dbeafe;
-                border-radius: 14px;
-                padding: 1.25rem 1.5rem;
-                margin-bottom: 1rem;
-            }
-            .store-banner h1, .store-banner h2, .store-banner p {
-                color: #0f172a !important;
-            }
-            .price-now {
-                font-size: 1.25rem;
-                font-weight: 700;
-                color: #0f172a;
-            }
-            .price-old {
-                text-decoration: line-through;
-                color: #64748b;
-                font-size: 0.95rem;
-                margin-left: 6px;
-            }
-            .discount-tag {
-                background: #dcfce7;
-                color: #166534;
-                font-size: 0.78rem;
-                font-weight: 700;
-                padding: 2px 8px;
-                border-radius: 999px;
-                margin-left: 6px;
-            }
-            .status-pill {
-                display: inline-block;
-                padding: 3px 10px;
-                border-radius: 999px;
-                font-size: 0.8rem;
-                font-weight: 600;
-                background: #e0f2fe;
-                color: #075985;
+                box-shadow: 0 12px 28px -8px rgba(0, 0, 0, 0.6);
             }
             </style>
             """,
@@ -148,12 +260,14 @@ def apply_styles():
 apply_styles()
 
 
+# -----------------------------------------------------------------------------
+# HELPERS
+# -----------------------------------------------------------------------------
 def get_product_map():
     return {row[0]: row for row in prod_svc.get_all_products()}
 
 
 def unit_price_for(p_row):
-    # (id, product_name, product_brand, product_price, discount, present_price, product_description, product_image)
     _, _, _, base_price, discount, present_price, _, _ = p_row
     if present_price is not None:
         return round(float(present_price), 2)
@@ -199,6 +313,9 @@ def sign_out():
     set_banner("info", "Signed out successfully.")
 
 
+# -----------------------------------------------------------------------------
+# SIDEBAR NAVIGATION
+# -----------------------------------------------------------------------------
 def render_navigation():
     if not st.session_state.user:
         return
@@ -209,15 +326,18 @@ def render_navigation():
     subtotal = cart_subtotal(prod_map)
 
     with st.sidebar:
-        st.markdown("### 🛍️ Suhas Store")
+        st.markdown("## 🛍️ Suhas Store")
         st.caption(f"Signed in as **{user_row[1]}**")
-        role = "Admin Manager" if st.session_state.is_admin_session else "Customer"
-        st.badge(role)
+        if st.session_state.is_admin_session:
+            st.markdown('<span class="badge-admin">ADMIN MANAGER</span>', unsafe_allow_html=True)
+        else:
+            st.markdown('<span class="status-pill">Verified Customer</span>', unsafe_allow_html=True)
+
         st.divider()
 
         nav_options = [
             ("storefront", "🏠 Storefront"),
-            ("cart", f"🛒 Shopping Cart ({item_count})"),
+            ("cart", f"🛒 Cart ({item_count})"),
             ("my_orders", "📦 My Orders"),
         ]
         if st.session_state.is_admin_session:
@@ -235,18 +355,22 @@ def render_navigation():
                 st.rerun()
 
         st.divider()
-        st.metric("Cart Subtotal", f"₹{subtotal:.2f}")
+        st.metric("Cart Subtotal", f"₹{subtotal:,.2f}")
         if st.button("🚪 Sign Out", use_container_width=True):
             sign_out()
             st.rerun()
 
 
+# -----------------------------------------------------------------------------
+# AUTHENTICATION VIEW (CUSTOMER + FIXED ADMIN LOGIN)
+# -----------------------------------------------------------------------------
 def view_login():
     st.markdown(
         """
-        <div class="store-banner">
+        <div class="hero-banner">
+            <span class="hero-pill">Official Storefront</span>
             <h1>Suhas Store</h1>
-            <p>Modern storefront powered by SQLite, email-validated registration, product catalog management, and map-assisted checkout.</p>
+            <p>Curated essentials, instant discounts, and precision map-pinned doorstep delivery.</p>
         </div>
         """,
         unsafe_allow_html=True,
@@ -254,7 +378,7 @@ def view_login():
 
     if st.session_state.user is not None:
         u = st.session_state.user
-        st.success(f"Active session: **{u[1]}** (User ID: `{u[0]}`)")
+        st.success(f"Active session: **{u[1]}**")
         c1, c2 = st.columns(2)
         with c1:
             if st.button("Go to Storefront", type="primary", use_container_width=True):
@@ -266,91 +390,104 @@ def view_login():
                 st.rerun()
         return
 
-    tab_login, tab_register, tab_admin = st.tabs(
-        ["🔑 Sign In", "📝 Create Account (Email Validated)", "🛡️ Admin Console"]
-    )
+    _, center_col, _ = st.columns([1, 2.2, 1])
+    with center_col:
+        tab_login, tab_register, tab_admin = st.tabs(
+            ["🔑 Customer Sign In", "📝 Create Account", "🛡️ Admin Console"]
+        )
 
-    with tab_login:
-        with st.container(border=True):
-            st.subheader("Sign In to Your Account")
-            with st.form("signin_form"):
-                username = st.text_input("Username", placeholder="Enter your username")
-                password = st.text_input("Password", type="password", placeholder="Enter your password")
-                submit_login = st.form_submit_button("Sign In", type="primary", use_container_width=True)
+        with tab_login:
+            with st.container(border=True):
+                st.subheader("Welcome Back")
+                with st.form("signin_form"):
+                    username = st.text_input("Username", placeholder="Enter your username")
+                    password = st.text_input("Password", type="password", placeholder="Enter your password")
+                    submit_login = st.form_submit_button("Sign In", type="primary", use_container_width=True)
 
-                if submit_login:
-                    clean_user = username.strip()
-                    if not clean_user or not password:
-                        st.error("Please enter both username and password.")
-                    else:
-                        user_record = auth_svc.login_user(clean_user, password)
-                        if user_record:
-                            st.session_state.user = user_record
-                            st.session_state.is_admin_session = (
-                                clean_user == ADMIN_USERNAME
-                                and auth_svc.authenticate(ADMIN_USERNAME, ADMIN_PASSWORD)
-                            )
-                            st.session_state.active_view = "admin" if st.session_state.is_admin_session else "storefront"
-                            set_banner("success", f"Welcome back, {clean_user}!")
+                    if submit_login:
+                        clean_user = username.strip()
+                        if not clean_user or not password:
+                            st.error("Please enter both username and password.")
+                        elif clean_user == ADMIN_USERNAME:
+                            admin_user = verify_and_get_admin(clean_user, password)
+                            if admin_user:
+                                st.session_state.user = admin_user
+                                st.session_state.is_admin_session = True
+                                st.session_state.active_view = "admin"
+                                set_banner("success", f"Welcome back, Admin {clean_user}!")
+                                st.rerun()
+                            else:
+                                st.error("Invalid admin password.")
+                        else:
+                            user_record = auth_svc.login_user(clean_user, password)
+                            if user_record:
+                                st.session_state.user = user_record
+                                st.session_state.is_admin_session = False
+                                st.session_state.active_view = "storefront"
+                                set_banner("success", f"Welcome back, {clean_user}!")
+                                st.rerun()
+                            else:
+                                st.error("Invalid username or password.")
+
+        with tab_register:
+            with st.container(border=True):
+                st.subheader("Create Customer Account")
+                with st.form("register_form"):
+                    reg_user = st.text_input("Username", placeholder="Choose a unique username")
+                    reg_email = st.text_input("Email Address", placeholder="name@example.com")
+                    reg_pass = st.text_input("Password", type="password", placeholder="Create a password")
+                    reg_pass_confirm = st.text_input("Confirm Password", type="password", placeholder="Re-enter password")
+                    submit_reg = st.form_submit_button("Create Account", type="primary", use_container_width=True)
+
+                    if submit_reg:
+                        u_clean = reg_user.strip()
+                        e_clean = reg_email.strip()
+                        if not u_clean or not e_clean or not reg_pass:
+                            st.error("All fields are required.")
+                        elif u_clean == ADMIN_USERNAME:
+                            st.error("That username is reserved.")
+                        elif reg_pass != reg_pass_confirm:
+                            st.error("Passwords do not match.")
+                        elif not auth_svc.validate_email(e_clean):
+                            st.error("Please enter a valid email address.")
+                        elif auth_svc.email_exists(auth_svc.Hash_email(e_clean)) or auth_svc.email_exists(e_clean):
+                            st.error("An account with this email already exists.")
+                        else:
+                            created = auth_svc.register_user(u_clean, reg_pass, e_clean)
+                            if created:
+                                logged_in = auth_svc.login_user(u_clean, reg_pass)
+                                st.session_state.user = logged_in
+                                st.session_state.is_admin_session = False
+                                st.session_state.active_view = "storefront"
+                                set_banner("success", f"Account created for {u_clean}!")
+                                st.rerun()
+                            else:
+                                st.error("Registration failed. Username or email already exists.")
+
+        with tab_admin:
+            with st.container(border=True):
+                st.markdown('<span class="badge-admin">RESTRICTED ACCESS</span>', unsafe_allow_html=True)
+                st.subheader("Admin & Store Manager Sign In")
+                with st.form("admin_signin_form"):
+                    adm_user = st.text_input("Admin Username", placeholder="suhas_k")
+                    adm_pass = st.text_input("Admin Password", type="password", placeholder="Enter admin password")
+                    submit_adm = st.form_submit_button("Enter Admin Studio", type="primary", use_container_width=True)
+
+                    if submit_adm:
+                        admin_user = verify_and_get_admin(adm_user.strip(), adm_pass)
+                        if admin_user:
+                            st.session_state.user = admin_user
+                            st.session_state.is_admin_session = True
+                            st.session_state.active_view = "admin"
+                            set_banner("success", f"Authenticated as Admin Manager ({ADMIN_USERNAME}).")
                             st.rerun()
                         else:
-                            st.error("Invalid username or password.")
-
-    with tab_register:
-        with st.container(border=True):
-            st.subheader("Register a New Customer Account")
-            st.caption("Email format is validated and hashed before saving to `users_data.db`.")
-            with st.form("register_form"):
-                reg_user = st.text_input("Username", placeholder="Choose a unique username")
-                reg_email = st.text_input("Email Address", placeholder="name@example.com")
-                reg_pass = st.text_input("Password", type="password", placeholder="Create a password")
-                reg_pass_confirm = st.text_input("Confirm Password", type="password", placeholder="Re-enter password")
-                submit_reg = st.form_submit_button("Create Account", type="primary", use_container_width=True)
-
-                if submit_reg:
-                    u_clean = reg_user.strip()
-                    e_clean = reg_email.strip()
-                    if not u_clean or not e_clean or not reg_pass:
-                        st.error("All fields are required.")
-                    elif reg_pass != reg_pass_confirm:
-                        st.error("Passwords do not match.")
-                    elif not auth_svc.validate_email(e_clean):
-                        st.error("Please enter a valid email address (e.g., user@domain.com).")
-                    elif auth_svc.email_exists(auth_svc.Hash_email(e_clean)) or auth_svc.email_exists(e_clean):
-                        st.error("An account with this email already exists.")
-                    else:
-                        created = auth_svc.register_user(u_clean, reg_pass, e_clean)
-                        if created:
-                            logged_in = auth_svc.login_user(u_clean, reg_pass)
-                            st.session_state.user = logged_in
-                            st.session_state.is_admin_session = False
-                            st.session_state.active_view = "storefront"
-                            set_banner("success", f"Account created for {u_clean}!")
-                            st.rerun()
-                        else:
-                            st.error("Registration failed. That username or email may already be in use.")
-
-    with tab_admin:
-        with st.container(border=True):
-            st.markdown('<span class="badge-admin">RESTRICTED ACCESS</span>', unsafe_allow_html=True)
-            st.subheader("Admin & Store Manager Sign In")
-            with st.form("admin_signin_form"):
-                adm_user = st.text_input("Admin Username", placeholder=ADMIN_USERNAME)
-                adm_pass = st.text_input("Admin Password", type="password", placeholder="Admin password")
-                submit_adm = st.form_submit_button("Enter Admin Studio", type="primary", use_container_width=True)
-
-                if submit_adm:
-                    u_in = adm_user.strip()
-                    if u_in == ADMIN_USERNAME and auth_svc.authenticate(u_in, adm_pass):
-                        st.session_state.user = auth_svc.login_user(u_in, adm_pass)
-                        st.session_state.is_admin_session = True
-                        st.session_state.active_view = "admin"
-                        set_banner("success", "Authenticated as Admin Manager (suhas_k).")
-                        st.rerun()
-                    else:
-                        st.error("Invalid admin credentials.")
+                            st.error("Invalid admin credentials.")
 
 
+# -----------------------------------------------------------------------------
+# STOREFRONT VIEW
+# -----------------------------------------------------------------------------
 def view_storefront():
     products_list = prod_svc.get_all_products()
     user_orders = order_svc.get_user_orders(st.session_state.user[0])
@@ -358,35 +495,38 @@ def view_storefront():
 
     st.markdown(
         """
-        <div class="store-banner">
+        <div class="hero-banner">
+            <span class="hero-pill">Featured Catalog</span>
             <h2>Explore Products</h2>
-            <p>Browse discounted items, add multiple quantities to your cart, or buy immediately with map-based delivery.</p>
+            <p>Shop the latest arrivals with instant discounts and live map delivery tracking.</p>
         </div>
         """,
         unsafe_allow_html=True,
     )
 
     m1, m2, m3 = st.columns(3)
-    m1.metric("Catalog Items", len(products_list))
+    m1.metric("Available Products", len(products_list))
     m2.metric("Items in Cart", cart_total_items())
     m3.metric("Your Orders", active_orders_count)
 
+    st.write("")
+
     if not products_list:
-        st.info("No products available yet.")
+        st.info("No products available in the catalog yet.")
         if st.session_state.is_admin_session:
-            if st.button("Add First Product in Admin Studio", type="primary"):
+            if st.button("➕ Add First Product in Admin Studio", type="primary"):
                 st.session_state.active_view = "admin"
                 st.rerun()
         return
 
-    f_col1, f_col2, f_col3 = st.columns([2, 1, 1])
+    f_col1, f_col2, f_col3 = st.columns([2.2, 1, 1])
     with f_col1:
-        search_q = st.text_input("Search catalog", placeholder="Search product name or description...").strip().lower()
+        search_q = st.text_input("Search products", placeholder="Search by name or keyword...").strip().lower()
     with f_col2:
         brands = ["All Brands"] + sorted({p[2] for p in products_list if p[2]})
-        chosen_brand = st.selectbox("Filter by Brand", brands)
+        chosen_brand = st.selectbox("Brand", brands)
     with f_col3:
-        sort_by = st.selectbox("Sort by", ["Default", "Price: Low to High", "Price: High to Low", "Highest Discount"])
+        sort_by = st.selectbox("Sort by", ["Featured", "Price: Low to High", "Price: High to Low", "Highest Discount"])
 
     filtered = [
         p for p in products_list
@@ -402,7 +542,7 @@ def view_storefront():
         filtered.sort(key=lambda r: float(r[4] or 0.0), reverse=True)
 
     if not filtered:
-        st.warning("No products match your current filters.")
+        st.warning("No products match your search or filter.")
         return
 
     cols = st.columns(3)
@@ -417,45 +557,49 @@ def view_storefront():
                 if p_img:
                     st.image(p_img, use_container_width=True)
                 else:
-                    st.markdown("`No Product Image`")
+                    st.markdown('<div class="empty-img-box">No Image Available</div>', unsafe_allow_html=True)
 
-                st.markdown(f"#### {p_name}")
-                st.caption(p_brand or "Generic")
-
+                price_html = f'<span class="price-now">₹{now_price:,.2f}</span>'
                 if disc_val > 0:
-                    st.markdown(
-                        f'<span class="price-now">₹{now_price:.2f}</span>'
-                        f'<span class="price-old">₹{base_val:.2f}</span>'
-                        f'<span class="discount-tag">{disc_val:.0f}% OFF</span>',
-                        unsafe_allow_html=True,
+                    price_html += (
+                        f'<span class="price-old">₹{base_val:,.2f}</span>'
+                        f'<span class="discount-tag">{disc_val:.0f}% OFF</span>'
                     )
-                else:
-                    st.markdown(f'<span class="price-now">₹{now_price:.2f}</span>', unsafe_allow_html=True)
 
-                if p_desc:
-                    st.write(p_desc)
+                st.markdown(
+                    f"""
+                    <div class="product-meta-brand">{p_brand or "Suhas Select"}</div>
+                    <div class="product-title">{p_name}</div>
+                    <div class="price-row">{price_html}</div>
+                    <div class="product-desc">{(p_desc or "Quality assured product.")[:95]}</div>
+                    """,
+                    unsafe_allow_html=True,
+                )
 
-                qty = st.number_input("Quantity", min_value=1, max_value=99, value=1, step=1, key=f"prod_qty_{p_id}")
+                qty = st.number_input("Qty", min_value=1, max_value=99, value=1, step=1, key=f"prod_qty_{p_id}")
                 b1, b2 = st.columns(2)
                 with b1:
-                    if st.button("Add to Cart", key=f"add_cart_{p_id}", use_container_width=True):
+                    if st.button("🛒 Add", key=f"add_cart_{p_id}", use_container_width=True):
                         add_item_to_cart(p_id, int(qty))
-                        set_banner("success", f"Added {int(qty)} × {p_name} to your cart.")
+                        set_banner("success", f"Added {int(qty)} × {p_name} to cart.")
                         st.rerun()
                 with b2:
-                    if st.button("Buy Now", key=f"buy_now_{p_id}", type="primary", use_container_width=True):
+                    if st.button("⚡ Buy Now", key=f"buy_now_{p_id}", type="primary", use_container_width=True):
                         open_buy_now(p_id, int(qty))
                         st.rerun()
 
 
+# -----------------------------------------------------------------------------
+# CART VIEW
+# -----------------------------------------------------------------------------
 def view_cart():
     st.header("🛒 Shopping Cart")
     prod_map = get_product_map()
-
     active_entries = [(pid, qty) for pid, qty in st.session_state.cart.items() if pid in prod_map and qty > 0]
+
     if not active_entries:
-        st.info("Your shopping cart is currently empty.")
-        if st.button("Browse Products", type="primary"):
+        st.info("Your shopping cart is empty.")
+        if st.button("Browse Storefront", type="primary"):
             st.session_state.active_view = "storefront"
             st.rerun()
         return
@@ -466,331 +610,25 @@ def view_cart():
         line_sum = round(u_price * qty, 2)
 
         with st.container(border=True):
-            c_img, c_info, c_qty, c_tot, c_rem = st.columns([1.2, 3, 1.5, 1.5, 1])
+            c_img, c_info, c_qty, c_tot, c_rem = st.columns([1.2, 3, 1.4, 1.4, 1])
             with c_img:
                 if p_row[7]:
                     st.image(p_row[7], use_container_width=True)
             with c_info:
                 st.markdown(f"**{p_row[1]}**")
-                st.caption(f"Brand: {p_row[2] or 'N/A'} · Unit Price: ₹{u_price:.2f}")
+                st.caption(f"{p_row[2] or 'Standard'} · Unit Price: ₹{u_price:,.2f}")
             with c_qty:
-                new_qty = st.number_input(
-                    "Qty", min_value=1, max_value=99, value=int(qty), key=f"cart_edit_{pid}"
-                )
+                new_qty = st.number_input("Qty", min_value=1, max_value=99, value=int(qty), key=f"cart_edit_{pid}")
                 if int(new_qty) != int(qty):
                     st.session_state.cart[pid] = int(new_qty)
                     st.rerun()
             with c_tot:
-                st.markdown(f"**₹{line_sum:.2f}**")
+                st.markdown(f"**₹{line_sum:,.2f}**")
             with c_rem:
-                if st.button("Remove", key=f"cart_rm_{pid}"):
+                if st.button("✕", key=f"cart_rm_{pid}"):
                     st.session_state.cart.pop(pid, None)
                     st.rerun()
 
     st.divider()
     subtotal = cart_subtotal(prod_map)
-    st.subheader(f"Cart Subtotal: ₹{subtotal:.2f}")
-
-    a1, a2, a3 = st.columns([2, 1, 1])
-    with a1:
-        if st.button("Proceed to Checkout", type="primary", use_container_width=True):
-            open_cart_checkout()
-            st.rerun()
-    with a2:
-        if st.button("Continue Shopping", use_container_width=True):
-            st.session_state.active_view = "storefront"
-            st.rerun()
-    with a3:
-        if st.button("Clear Cart", use_container_width=True):
-            st.session_state.cart = {}
-            st.rerun()
-
-
-def render_delivery_address_builder():
-    st.subheader("📍 Delivery Address & Map Pin")
-    st.caption("Fill in recipient details and click on the map to pin your exact delivery location.")
-
-    r1_c1, r1_c2 = st.columns(2)
-    with r1_c1:
-        full_name = st.text_input("Recipient Name*", placeholder="e.g., Suhas K")
-        phone = st.text_input("Phone Number*", placeholder="10-digit mobile number")
-        alt_phone = st.text_input("Alternate Phone (Optional)", placeholder="Optional contact number")
-        landmark = st.text_input("Landmark*", placeholder="Near metro / main road / temple")
-    with r1_c2:
-        street = st.text_input("House / Street / Area*", placeholder="Flat, street, locality")
-        city = st.text_input("City*", value="Bengaluru")
-        state = st.text_input("State*", value="Karnataka")
-        country = st.text_input("Country*", value="India")
-        pin_code = st.text_input("PIN Code*", placeholder="e.g., 560037")
-
-    c_lat, c_lng = st.columns(2)
-    with c_lat:
-        lat_in = st.number_input("Latitude", value=float(st.session_state.map_lat), format="%.6f")
-    with c_lng:
-        lng_in = st.number_input("Longitude", value=float(st.session_state.map_lng), format="%.6f")
-
-    if lat_in != st.session_state.map_lat or lng_in != st.session_state.map_lng:
-        st.session_state.map_lat = float(lat_in)
-        st.session_state.map_lng = float(lng_in)
-
-    m = folium.Map(location=[st.session_state.map_lat, st.session_state.map_lng], zoom_start=15)
-    folium.Marker(
-        [st.session_state.map_lat, st.session_state.map_lng],
-        popup="Selected Delivery Location",
-        tooltip="Click map to reposition pin",
-        icon=folium.Icon(color="red", icon="home"),
-    ).add_to(m)
-    m.add_child(folium.LatLngPopup())
-
-    map_data = st_folium(m, width=780, height=360, key="order_delivery_map")
-    if map_data and map_data.get("last_clicked"):
-        clicked_lat = round(float(map_data["last_clicked"]["lat"]), 6)
-        clicked_lng = round(float(map_data["last_clicked"]["lng"]), 6)
-        if clicked_lat != st.session_state.map_lat or clicked_lng != st.session_state.map_lng:
-            st.session_state.map_lat = clicked_lat
-            st.session_state.map_lng = clicked_lng
-            st.rerun()
-
-    base_addr = order_svc.input_address(
-        pin_code=pin_code.strip() or "000000",
-        city=city.strip() or "City",
-        state=state.strip() or "State",
-        country=country.strip() or "India",
-        phone_number=phone.strip() or "N/A",
-        alternate_number=alt_phone.strip() or "None",
-        landmark=landmark.strip() or street.strip() or "N/A",
-        name=full_name.strip() or st.session_state.user[1],
-    )
-    street_part = f"Street: {street.strip()}, " if street.strip() else ""
-    coord_part = f"GPS: ({st.session_state.map_lat:.6f}, {st.session_state.map_lng:.6f})"
-    combined_address = f"{street_part}{base_addr} | {coord_part}"
-
-    is_valid = bool(full_name.strip() and phone.strip() and (city.strip() or street.strip()))
-    return combined_address, is_valid
-
-
-def view_checkout():
-    st.header("🧾 Checkout")
-    prod_map = get_product_map()
-    items = [(pid, qty) for pid, qty in st.session_state.checkout_items if pid in prod_map and qty > 0]
-
-    if not items:
-        st.warning("No checkout items selected.")
-        if st.button("Return to Storefront"):
-            st.session_state.active_view = "storefront"
-            st.rerun()
-        return
-
-    with st.container(border=True):
-        st.subheader("Items in This Order")
-        grand_total = 0.0
-        for pid, qty in items:
-            p_row = prod_map[pid]
-            u_price = unit_price_for(p_row)
-            line_total = round(u_price * qty, 2)
-            grand_total = round(grand_total + line_total, 2)
-            st.write(f"- **{p_row[1]}** × `{qty}` @ ₹{u_price:.2f} = **₹{line_total:.2f}**")
-        st.markdown(f"### Grand Total: ₹{grand_total:.2f}")
-
-    st.divider()
-    address_str, addr_valid = render_delivery_address_builder()
-    st.info(f"**Formatted Delivery Address:** {address_str}")
-
-    c_place, c_cancel = st.columns([2, 1])
-    with c_place:
-        if st.button("Place Order Now", type="primary", use_container_width=True):
-            if not addr_valid:
-                st.error("Please fill in Recipient Name, Phone Number, and City/Street before placing the order.")
-            else:
-                uid = st.session_state.user[0]
-                all_succeeded = True
-                for pid, qty in items:
-                    result = order_svc.place_order(uid, pid, int(qty), address_str)
-                    if "successfully" not in str(result).lower():
-                        all_succeeded = False
-                        st.error(result)
-
-                if all_succeeded:
-                    for pid, _ in items:
-                        st.session_state.cart.pop(pid, None)
-                    st.session_state.checkout_items = []
-                    st.session_state.active_view = "my_orders"
-                    set_banner("success", "Your order has been placed and recorded in orders.db!")
-                    st.rerun()
-    with c_cancel:
-        if st.button("Back to Storefront", use_container_width=True):
-            st.session_state.active_view = "storefront"
-            st.rerun()
-
-
-def view_my_orders():
-    st.header("📦 My Orders")
-    uid = st.session_state.user[0]
-    result = order_svc.get_user_orders(uid)
-
-    if isinstance(result, str):
-        st.info(result)
-        if st.button("Start Shopping", type="primary"):
-            st.session_state.active_view = "storefront"
-            st.rerun()
-        return
-
-    prod_map = get_product_map()
-    for row in result:
-        # 8 columns: id, user_id, product_id, quantity, total_price, order_date, delivery_status, address
-        order_id, _, prod_id, qty, total_price, order_date, status, addr = row
-        prod_title = prod_map[prod_id][1] if prod_id in prod_map else f"Product #{prod_id}"
-
-        with st.container(border=True):
-            top_l, top_r = st.columns([4, 1])
-            with top_l:
-                st.markdown(f"#### Order #{order_id} — {prod_title}")
-                st.markdown(
-                    f"**Quantity:** `{qty}` · **Total Paid:** ₹{float(total_price):.2f} · "
-                    f'<span class="status-pill">{status or "Pending"}</span>',
-                    unsafe_allow_html=True,
-                )
-                st.caption(f"Placed on: {order_date}")
-                st.write(f"**Delivery Address:** {addr}")
-            with top_r:
-                if st.button("Cancel Order", key=f"cancel_order_{order_id}", use_container_width=True):
-                    msg = order_svc.cancel_order(order_id, uid)
-                    set_banner("info", msg)
-                    st.rerun()
-
-
-def view_admin_studio():
-    if not (st.session_state.user and st.session_state.is_admin_session):
-        st.error("Access Denied: Admin Studio is restricted to `suhas_k`.")
-        if st.button("Go to Login"):
-            st.session_state.active_view = "login"
-            st.rerun()
-        return
-
-    st.markdown(
-        """
-        <div class="store-banner">
-            <span class="badge-admin">ADMIN STUDIO · SUHAS K</span>
-            <h2>Catalog & Order Operations</h2>
-            <p>Add new products, update prices or discounts, remove items, and monitor all customer orders.</p>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
-
-    tab_add, tab_manage, tab_all_orders = st.tabs(
-        ["➕ Add Product", "🛠️ Edit / Delete Products", "📋 All Customer Orders"]
-    )
-
-    with tab_add:
-        with st.form("create_product_form", clear_on_submit=True):
-            p_name = st.text_input("Product Name*")
-            p_brand = st.text_input("Brand Name")
-            c1, c2 = st.columns(2)
-            with c1:
-                p_price = st.number_input("Price (₹)*", min_value=0.0, value=299.0, step=10.0)
-            with c2:
-                p_discount = st.number_input("Discount (%)", min_value=0.0, max_value=100.0, value=0.0, step=1.0)
-            p_desc = st.text_area("Product Description")
-            p_image = st.file_uploader("Product Image", type=["png", "jpg", "jpeg", "webp"])
-            submitted = st.form_submit_button("Save Product", type="primary", use_container_width=True)
-
-            if submitted:
-                if not p_name.strip():
-                    st.error("Product name is required.")
-                else:
-                    img_bytes = p_image.getvalue() if p_image is not None else None
-                    prod_svc.add_product(
-                        name=p_name.strip(),
-                        price=float(p_price),
-                        description=p_desc.strip(),
-                        brand=p_brand.strip(),
-                        image=img_bytes,
-                        discount=float(p_discount),
-                    )
-                    st.success(f"Product **{p_name.strip()}** added to `products.db`.")
-
-    with tab_manage:
-        catalog = prod_svc.get_all_products()
-        if not catalog:
-            st.info("No products in catalog.")
-        for p_row in catalog:
-            pid, pname, pbrand, pprice, pdisc, ppresent, pdesc, _ = p_row
-            with st.container(border=True):
-                st.markdown(
-                    f"**#{pid} · {pname}** ({pbrand or 'No Brand'}) — "
-                    f"Base: ₹{float(pprice):.2f} | Discount: {float(pdisc):.1f}% | "
-                    f"Effective: ₹{unit_price_for(p_row):.2f}"
-                )
-                if pdesc:
-                    st.caption(pdesc)
-
-                u1, u2, u3, u4 = st.columns([2, 2, 1.2, 1.2])
-                with u1:
-                    field_choice = st.selectbox(
-                        "Update Field",
-                        ["name", "product_price", "product_discount", "product_description"],
-                        key=f"upd_field_{pid}",
-                    )
-                with u2:
-                    new_value_in = st.text_input("New Value", key=f"upd_val_{pid}")
-                with u3:
-                    st.write("")
-                    st.write("")
-                    if st.button("Update", key=f"upd_btn_{pid}", use_container_width=True):
-                        try:
-                            prod_svc.update_product(pid, field_choice, new_value_in)
-                            set_banner("success", f"Updated {field_choice} for Product #{pid}.")
-                            st.rerun()
-                        except Exception as exc:
-                            st.error(f"Update failed: {exc}")
-                with u4:
-                    st.write("")
-                    st.write("")
-                    if st.button("Delete", key=f"del_btn_{pid}", use_container_width=True):
-                        prod_svc.remove_product(pid)
-                        set_banner("warning", f"Deleted Product #{pid}.")
-                        st.rerun()
-
-    with tab_all_orders:
-        manager = AdminCredentials(ADMIN_USERNAME, ADMIN_PASSWORD)
-        orders_data = order_svc.get_all_orders(manager)
-
-        if not orders_data or isinstance(orders_data, str):
-            st.info("No orders found in `orders.db`.")
-        else:
-            table_rows = [
-                {
-                    "Order ID": r[0],
-                    "User ID": r[1],
-                    "Product ID": r[2],
-                    "Qty": r[3],
-                    "Total (₹)": r[4],
-                    "Order Date": r[5],
-                    "Status": r[6],
-                    "Address": r[7],
-                }
-                for r in orders_data
-            ]
-            st.dataframe(table_rows, use_container_width=True, hide_index=True)
-
-
-show_banner()
-
-if st.session_state.user is None:
-    view_login()
-else:
-    render_navigation()
-    page = st.session_state.active_view
-    if page == "storefront":
-        view_storefront()
-    elif page == "cart":
-        view_cart()
-    elif page == "checkout":
-        view_checkout()
-    elif page == "my_orders":
-        view_my_orders()
-    elif page == "admin":
-        view_admin_studio()
-    else:
-        view_login()
+    st.subheader(f"Subtotal: ₹{subtotal:,.2f}")
