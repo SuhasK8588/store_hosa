@@ -438,7 +438,11 @@ def view_login():
                             st.error("Passwords do not match.")
                         elif not auth_svc.validate_email(e_clean):
                             st.error("Please enter a valid email address.")
-                        elif auth_svc.email_exists(auth_svc.Hash_email(e_clean)) or auth_svc.email_exists(e_clean):
+                        elif (
+    (hasattr(auth_svc, "hash_email") and auth_svc.email_exists(auth_svc.hash_email(e_clean)))
+    or (hasattr(auth_svc, "Hash_email") and auth_svc.email_exists(auth_svc.Hash_email(e_clean)))
+    or auth_svc.email_exists(e_clean)
+):
                             st.error("An account with this email already exists.")
                         else:
                             created = auth_svc.register_user(u_clean, reg_pass, e_clean)
