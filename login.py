@@ -10,9 +10,11 @@ class login:
 
     def _get_connection(self):
         return sqlite3.connect(self.db_name)
-
     def _hash_password(self, password):
+
         return hashlib.sha256(password.encode()).hexdigest()
+
+   
 
     def create_table(self):
         with self._get_connection() as conn:
@@ -32,8 +34,7 @@ class login:
     def validate_email(self,email):
         email_regex=r'^[a-zA-Z0-9,_%+-]+@[a-zA-Z0-9,-]+\.[a-zA-Z]{2,}$'
         return re.match(email_regex,email) is not None
-    def Hash_email(self,email):
-        return hashlib.sha256(email.encode()).hexdigest()
+    
 
     def register_user(self, username, password, email):
         if not self.validate_email(email):
@@ -44,7 +45,7 @@ class login:
             with self._get_connection() as conn:
                 conn.execute(
                     "INSERT INTO USERS (username, password, email) VALUES (?, ?, ?)",
-                    (username, self._hash_password(password), self.Hash_email(email))
+                    (username, self._hash_password(password),email)
                 )
             return True
         except sqlite3.IntegrityError:
