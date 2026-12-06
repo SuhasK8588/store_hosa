@@ -40,11 +40,10 @@ def get_services():
 
     # Ensure admin account exists in users_data.db regardless of register_user signature
     if not auth.authenticate(ADMIN_USERNAME, ADMIN_PASSWORD):
-        try:
-            auth.register_user(ADMIN_USERNAME, ADMIN_PASSWORD, ADMIN_EMAIL)
-        except TypeError:
-            auth.register_user(ADMIN_USERNAME, ADMIN_PASSWORD)
-
+    try:
+        auth.register_user(ADMIN_USERNAME, ADMIN_PASSWORD, ADMIN_EMAIL)
+    except TypeError:
+        auth.register_user(ADMIN_USERNAME, ADMIN_PASSWORD)
     return auth, prod, order_svc
 
 
