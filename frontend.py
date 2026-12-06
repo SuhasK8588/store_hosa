@@ -1,5 +1,4 @@
 from datetime import datetime
-import base64
 import folium
 import streamlit as st
 from streamlit_folium import st_folium
@@ -29,21 +28,27 @@ class AdminCredentials:
         self.password = password
 
 
+def _seed_admin_if_needed(auth_client):
+    """Ensures the admin user exists without breaking on signature differences."""
+    if not auth_client.authenticate(ADMIN_USERNAME, ADMIN_PASSWORD):
+        try:
+            auth_client.register_user(ADMIN_USERNAME, ADMIN_PASSWORD, ADMIN_EMAIL)
+        except TypeError:
+            try:
+                auth_client.register_user(ADMIN_USERNAME, ADMIN_PASSWORD, email=ADMIN_EMAIL)
+            except TypeError:
+                auth_client.register_user(ADMIN_USERNAME, ADMIN_PASSWORD)
+
+
 # -----------------------------------------------------------------------------
-# SERVICE INITIALIZATION & ADMIN SEEDING (FIXED)
+# SERVICE INITIALIZATION
 # -----------------------------------------------------------------------------
 @st.cache_resource
 def get_services():
     auth = login()
     prod = product()
     order_svc = orders(auth_user=auth)
-
-    # Ensure admin account exists in users_data.db regardless of register_user signature
-    if not auth.authenticate(ADMIN_USERNAME, ADMIN_PASSWORD):
-    try:
-        auth.register_user(ADMIN_USERNAME, ADMIN_PASSWORD, ADMIN_EMAIL)
-    except TypeError:
-        auth.register_user(ADMIN_USERNAME, ADMIN_PASSWORD)
+    _seed_admin_if_needed(auth)
     return auth, prod, order_svc
 
 
@@ -55,18 +60,12 @@ def verify_and_get_admin(username: str, password: str):
     if username != ADMIN_USERNAME or password != ADMIN_PASSWORD:
         return None
 
-    # Ensure DB record is present
-    if not auth_svc.authenticate(ADMIN_USERNAME, ADMIN_PASSWORD):
-        try:
-            auth_svc.register_user(ADMIN_USERNAME, ADMIN_PASSWORD, ADMIN_EMAIL)
-        except TypeError:
-            auth_svc.register_user(ADMIN_USERNAME, ADMIN_PASSWORD)
+    _seed_admin_if_needed(auth_svc)
 
     user_row = auth_svc.login_user(ADMIN_USERNAME, ADMIN_PASSWORD)
     if user_row:
         return user_row
 
-    # Fallback tuple matching (id, username, password_hash, email_hash) if login_user differs
     return (0, ADMIN_USERNAME, "admin_verified", ADMIN_EMAIL)
 
 
@@ -104,156 +103,95 @@ def show_banner():
 
 
 # -----------------------------------------------------------------------------
-# MODERN E-COMMERCE HTML & CSS THEME
+# BALANCED UI STYLING
 # -----------------------------------------------------------------------------
 def apply_styles():
-    is_admin_dark = st.session_state.is_admin_session and st.session_state.active_view == "admin"
+    is_admin = st.session_state.is_admin_session and st.session_state.active_view == "admin"
+    banner_bg = (
+        "linear-gradient(135deg, #111827 0%, #1f2937 100%)"
+        if is_admin
+        else "linear-gradient(135deg, #0f172a 0%, #1d4ed8 100%)"
+    )
 
-    base_css = """
-    <style>
-    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
+    st.markdown(
+        f"""
+        <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
 
-    html, body, [class*="css"] {
-        font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
-    }
-
-    /* Hide default Streamlit branding clutter */
-    #MainMenu {visibility: hidden;}
-    footer {visibility: hidden;}
-
-    .hero-banner {
-        background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 55%, #2563eb 100%);
-        color: #ffffff;
-        padding: 2rem 2.25rem;
-        border-radius: 18px;
-        margin-bottom: 1.5rem;
-        box-shadow: 0 12px 28px -8px rgba(37, 99, 235, 0.35);
-        position: relative;
-        overflow: hidden;
-    }
-    .hero-banner h1, .hero-banner h2 {
-        color: #ffffff !important;
-        font-weight: 800;
-        letter-spacing: -0.02em;
-        margin: 0 0 0.4rem 0;
-    }
-    .hero-banner p {
-        color: #dbeafe !important;
-        font-size: 1rem;
-        margin: 0;
-        max-width: 680px;
-    }
-    .hero-pill {
-        display: inline-block;
-        background: rgba(255, 255, 255, 0.16);
-        backdrop-filter: blur(6px);
-        color: #ffffff;
-        font-size: 0.75rem;
-        font-weight: 700;
-        letter-spacing: 0.06em;
-        text-transform: uppercase;
-        padding: 4px 12px;
-        border-radius: 999px;
-        margin-bottom: 0.75rem;
-        border: 1px solid rgba(255,255,255,0.25);
-    }
-
-    /* Product Card Styling */
-    .product-meta-brand {
-        font-size: 0.75rem;
-        font-weight: 700;
-        text-transform: uppercase;
-        letter-spacing: 0.05em;
-        color: #2563eb;
-        margin-bottom: 2px;
-    }
-    .product-title {
-        font-size: 1.12rem;
-        font-weight: 700;
-        color: #0f172a;
-        margin-bottom: 6px;
-        line-height: 1.3;
-    }
-    .product-desc {
-        font-size: 0.88rem;
-        color: #475569;
-        margin-bottom: 12px;
-        min-height: 38px;
-    }
-    .price-row {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-        margin-bottom: 12px;
-    }
-    .price-now {
-        font-size: 1.35rem;
-        font-weight: 800;
-        color: #0f172a;
-    }
-    .price-old {
-        text-decoration: line-through;
-        color: #94a3b8;
-        font-size: 0.92rem;
-    }
-    .discount-tag {
-        background: #dcfce7;
-        color: #15803d;
-        font-size: 0.75rem;
-        font-weight: 700;
-        padding: 3px 9px;
-        border-radius: 999px;
-    }
-    .status-pill {
-        display: inline-block;
-        padding: 4px 12px;
-        border-radius: 999px;
-        font-size: 0.78rem;
-        font-weight: 700;
-        background: #e0f2fe;
-        color: #0369a1;
-    }
-    .badge-admin {
-        display: inline-block;
-        background: #f59e0b;
-        color: #0f172a;
-        font-weight: 800;
-        font-size: 0.72rem;
-        letter-spacing: 0.05em;
-        padding: 4px 11px;
-        border-radius: 999px;
-        margin-bottom: 0.5rem;
-    }
-    .empty-img-box {
-        height: 170px;
-        background: linear-gradient(135deg, #f1f5f9 0%, #e2e8f0 100%);
-        border-radius: 12px;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        color: #64748b;
-        font-weight: 600;
-        font-size: 0.85rem;
-        margin-bottom: 10px;
-    }
-    </style>
-    """
-    st.markdown(base_css, unsafe_allow_html=True)
-
-    if is_admin_dark:
-        st.markdown(
-            """
-            <style>
-            .stApp { background-color: #0b1120; color: #f1f5f9; }
-            .hero-banner {
-                background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%);
-                border: 1px solid #334155;
-                box-shadow: 0 12px 28px -8px rgba(0, 0, 0, 0.6);
-            }
-            </style>
-            """,
-            unsafe_allow_html=True,
-        )
+        html, body, [class*="css"] {{
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+        }}
+        .store-header {{
+            background: {banner_bg};
+            color: #ffffff;
+            padding: 1.5rem 1.85rem;
+            border-radius: 14px;
+            margin-bottom: 1.25rem;
+        }}
+        .store-header h1, .store-header h2 {{
+            color: #ffffff !important;
+            margin: 0.25rem 0 0.35rem 0;
+            font-weight: 800;
+        }}
+        .store-header p {{
+            color: #e2e8f0 !important;
+            margin: 0;
+            font-size: 0.95rem;
+        }}
+        .store-tag {{
+            display: inline-block;
+            background: rgba(255, 255, 255, 0.16);
+            color: #ffffff;
+            font-size: 0.72rem;
+            font-weight: 700;
+            letter-spacing: 0.05em;
+            text-transform: uppercase;
+            padding: 3px 10px;
+            border-radius: 999px;
+        }}
+        .card-brand {{
+            font-size: 0.72rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            color: #2563eb;
+            letter-spacing: 0.04em;
+        }}
+        .card-title {{
+            font-size: 1.05rem;
+            font-weight: 700;
+            margin: 2px 0 6px 0;
+        }}
+        .card-price {{
+            font-size: 1.2rem;
+            font-weight: 800;
+            margin-bottom: 6px;
+        }}
+        .card-mrp {{
+            text-decoration: line-through;
+            color: #64748b;
+            font-size: 0.88rem;
+            font-weight: 500;
+            margin-left: 6px;
+        }}
+        .card-off {{
+            background: #dcfce7;
+            color: #166534;
+            font-size: 0.72rem;
+            font-weight: 700;
+            padding: 2px 8px;
+            border-radius: 999px;
+            margin-left: 6px;
+        }}
+        .card-desc {{
+            font-size: 0.86rem;
+            color: #475569;
+            margin-bottom: 10px;
+            min-height: 36px;
+        }}
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
 
 
 apply_styles()
@@ -325,13 +263,9 @@ def render_navigation():
     subtotal = cart_subtotal(prod_map)
 
     with st.sidebar:
-        st.markdown("## 🛍️ Suhas Store")
-        st.caption(f"Signed in as **{user_row[1]}**")
-        if st.session_state.is_admin_session:
-            st.markdown('<span class="badge-admin">ADMIN MANAGER</span>', unsafe_allow_html=True)
-        else:
-            st.markdown('<span class="status-pill">Verified Customer</span>', unsafe_allow_html=True)
-
+        st.markdown("### 🛍️ Suhas Store")
+        role_label = "Admin Manager" if st.session_state.is_admin_session else "Customer"
+        st.caption(f"**{user_row[1]}** · {role_label}")
         st.divider()
 
         nav_options = [
@@ -361,15 +295,15 @@ def render_navigation():
 
 
 # -----------------------------------------------------------------------------
-# AUTHENTICATION VIEW (CUSTOMER + FIXED ADMIN LOGIN)
+# AUTHENTICATION VIEW
 # -----------------------------------------------------------------------------
 def view_login():
     st.markdown(
         """
-        <div class="hero-banner">
-            <span class="hero-pill">Official Storefront</span>
+        <div class="store-header">
+            <span class="store-tag">Official Web Store</span>
             <h1>Suhas Store</h1>
-            <p>Curated essentials, instant discounts, and precision map-pinned doorstep delivery.</p>
+            <p>Browse quality products, apply instant discounts, and pin exact delivery locations.</p>
         </div>
         """,
         unsafe_allow_html=True,
@@ -377,10 +311,10 @@ def view_login():
 
     if st.session_state.user is not None:
         u = st.session_state.user
-        st.success(f"Active session: **{u[1]}**")
+        st.success(f"Signed in as **{u[1]}**")
         c1, c2 = st.columns(2)
         with c1:
-            if st.button("Go to Storefront", type="primary", use_container_width=True):
+            if st.button("Open Storefront", type="primary", use_container_width=True):
                 st.session_state.active_view = "storefront"
                 st.rerun()
         with c2:
@@ -392,12 +326,12 @@ def view_login():
     _, center_col, _ = st.columns([1, 2.2, 1])
     with center_col:
         tab_login, tab_register, tab_admin = st.tabs(
-            ["🔑 Customer Sign In", "📝 Create Account", "🛡️ Admin Console"]
+            ["🔑 Sign In", "📝 Register", "🛡️ Admin Login"]
         )
 
         with tab_login:
             with st.container(border=True):
-                st.subheader("Welcome Back")
+                st.subheader("Customer Sign In")
                 with st.form("signin_form"):
                     username = st.text_input("Username", placeholder="Enter your username")
                     password = st.text_input("Password", type="password", placeholder="Enter your password")
@@ -413,7 +347,7 @@ def view_login():
                                 st.session_state.user = admin_user
                                 st.session_state.is_admin_session = True
                                 st.session_state.active_view = "admin"
-                                set_banner("success", f"Welcome back, Admin {clean_user}!")
+                                set_banner("success", f"Welcome back, {clean_user}!")
                                 st.rerun()
                             else:
                                 st.error("Invalid admin password.")
@@ -430,9 +364,9 @@ def view_login():
 
         with tab_register:
             with st.container(border=True):
-                st.subheader("Create Customer Account")
+                st.subheader("Create Account")
                 with st.form("register_form"):
-                    reg_user = st.text_input("Username", placeholder="Choose a unique username")
+                    reg_user = st.text_input("Username", placeholder="Choose a username")
                     reg_email = st.text_input("Email Address", placeholder="name@example.com")
                     reg_pass = st.text_input("Password", type="password", placeholder="Create a password")
                     reg_pass_confirm = st.text_input("Confirm Password", type="password", placeholder="Re-enter password")
@@ -465,12 +399,12 @@ def view_login():
 
         with tab_admin:
             with st.container(border=True):
-                st.markdown('<span class="badge-admin">RESTRICTED ACCESS</span>', unsafe_allow_html=True)
-                st.subheader("Admin & Store Manager Sign In")
+                st.subheader("Admin Login")
+                st.caption("Restricted to store administrator account.")
                 with st.form("admin_signin_form"):
                     adm_user = st.text_input("Admin Username", placeholder="suhas_k")
                     adm_pass = st.text_input("Admin Password", type="password", placeholder="Enter admin password")
-                    submit_adm = st.form_submit_button("Enter Admin Studio", type="primary", use_container_width=True)
+                    submit_adm = st.form_submit_button("Sign In to Admin Studio", type="primary", use_container_width=True)
 
                     if submit_adm:
                         admin_user = verify_and_get_admin(adm_user.strip(), adm_pass)
@@ -478,7 +412,7 @@ def view_login():
                             st.session_state.user = admin_user
                             st.session_state.is_admin_session = True
                             st.session_state.active_view = "admin"
-                            set_banner("success", f"Authenticated as Admin Manager ({ADMIN_USERNAME}).")
+                            set_banner("success", f"Signed in as {ADMIN_USERNAME}.")
                             st.rerun()
                         else:
                             st.error("Invalid admin credentials.")
@@ -494,38 +428,38 @@ def view_storefront():
 
     st.markdown(
         """
-        <div class="hero-banner">
-            <span class="hero-pill">Featured Catalog</span>
+        <div class="store-header">
+            <span class="store-tag">Catalog</span>
             <h2>Explore Products</h2>
-            <p>Shop the latest arrivals with instant discounts and live map delivery tracking.</p>
+            <p>Compare prices, apply item quantities, and check out with map-based delivery.</p>
         </div>
         """,
         unsafe_allow_html=True,
     )
 
     m1, m2, m3 = st.columns(3)
-    m1.metric("Available Products", len(products_list))
-    m2.metric("Items in Cart", cart_total_items())
+    m1.metric("Products", len(products_list))
+    m2.metric("Cart Items", cart_total_items())
     m3.metric("Your Orders", active_orders_count)
 
     st.write("")
 
     if not products_list:
-        st.info("No products available in the catalog yet.")
+        st.info("No products are listed yet.")
         if st.session_state.is_admin_session:
-            if st.button("➕ Add First Product in Admin Studio", type="primary"):
+            if st.button("Add Product in Admin Studio", type="primary"):
                 st.session_state.active_view = "admin"
                 st.rerun()
         return
 
     f_col1, f_col2, f_col3 = st.columns([2.2, 1, 1])
     with f_col1:
-        search_q = st.text_input("Search products", placeholder="Search by name or keyword...").strip().lower()
+        search_q = st.text_input("Search", placeholder="Search product name or description...").strip().lower()
     with f_col2:
         brands = ["All Brands"] + sorted({p[2] for p in products_list if p[2]})
         chosen_brand = st.selectbox("Brand", brands)
     with f_col3:
-        sort_by = st.selectbox("Sort by", ["Featured", "Price: Low to High", "Price: High to Low", "Highest Discount"])
+        sort_by = st.selectbox("Sort", ["Featured", "Price: Low to High", "Price: High to Low", "Highest Discount"])
 
     filtered = [
         p for p in products_list
@@ -541,7 +475,7 @@ def view_storefront():
         filtered.sort(key=lambda r: float(r[4] or 0.0), reverse=True)
 
     if not filtered:
-        st.warning("No products match your search or filter.")
+        st.warning("No matching products found.")
         return
 
     cols = st.columns(3)
@@ -555,22 +489,20 @@ def view_storefront():
             with st.container(border=True):
                 if p_img:
                     st.image(p_img, use_container_width=True)
-                else:
-                    st.markdown('<div class="empty-img-box">No Image Available</div>', unsafe_allow_html=True)
 
-                price_html = f'<span class="price-now">₹{now_price:,.2f}</span>'
+                price_extra = ""
                 if disc_val > 0:
-                    price_html += (
-                        f'<span class="price-old">₹{base_val:,.2f}</span>'
-                        f'<span class="discount-tag">{disc_val:.0f}% OFF</span>'
+                    price_extra = (
+                        f'<span class="card-mrp">₹{base_val:,.2f}</span>'
+                        f'<span class="card-off">{disc_val:.0f}% OFF</span>'
                     )
 
                 st.markdown(
                     f"""
-                    <div class="product-meta-brand">{p_brand or "Suhas Select"}</div>
-                    <div class="product-title">{p_name}</div>
-                    <div class="price-row">{price_html}</div>
-                    <div class="product-desc">{(p_desc or "Quality assured product.")[:95]}</div>
+                    <div class="card-brand">{p_brand or "Suhas Store"}</div>
+                    <div class="card-title">{p_name}</div>
+                    <div class="card-price">₹{now_price:,.2f}{price_extra}</div>
+                    <div class="card-desc">{(p_desc or "Available now.")[:95]}</div>
                     """,
                     unsafe_allow_html=True,
                 )
@@ -578,56 +510,5 @@ def view_storefront():
                 qty = st.number_input("Qty", min_value=1, max_value=99, value=1, step=1, key=f"prod_qty_{p_id}")
                 b1, b2 = st.columns(2)
                 with b1:
-                    if st.button("🛒 Add", key=f"add_cart_{p_id}", use_container_width=True):
-                        add_item_to_cart(p_id, int(qty))
-                        set_banner("success", f"Added {int(qty)} × {p_name} to cart.")
-                        st.rerun()
-                with b2:
-                    if st.button("⚡ Buy Now", key=f"buy_now_{p_id}", type="primary", use_container_width=True):
-                        open_buy_now(p_id, int(qty))
-                        st.rerun()
-
-
-# -----------------------------------------------------------------------------
-# CART VIEW
-# -----------------------------------------------------------------------------
-def view_cart():
-    st.header("🛒 Shopping Cart")
-    prod_map = get_product_map()
-    active_entries = [(pid, qty) for pid, qty in st.session_state.cart.items() if pid in prod_map and qty > 0]
-
-    if not active_entries:
-        st.info("Your shopping cart is empty.")
-        if st.button("Browse Storefront", type="primary"):
-            st.session_state.active_view = "storefront"
-            st.rerun()
-        return
-
-    for pid, qty in active_entries:
-        p_row = prod_map[pid]
-        u_price = unit_price_for(p_row)
-        line_sum = round(u_price * qty, 2)
-
-        with st.container(border=True):
-            c_img, c_info, c_qty, c_tot, c_rem = st.columns([1.2, 3, 1.4, 1.4, 1])
-            with c_img:
-                if p_row[7]:
-                    st.image(p_row[7], use_container_width=True)
-            with c_info:
-                st.markdown(f"**{p_row[1]}**")
-                st.caption(f"{p_row[2] or 'Standard'} · Unit Price: ₹{u_price:,.2f}")
-            with c_qty:
-                new_qty = st.number_input("Qty", min_value=1, max_value=99, value=int(qty), key=f"cart_edit_{pid}")
-                if int(new_qty) != int(qty):
-                    st.session_state.cart[pid] = int(new_qty)
-                    st.rerun()
-            with c_tot:
-                st.markdown(f"**₹{line_sum:,.2f}**")
-            with c_rem:
-                if st.button("✕", key=f"cart_rm_{pid}"):
-                    st.session_state.cart.pop(pid, None)
-                    st.rerun()
-
-    st.divider()
-    subtotal = cart_subtotal(prod_map)
-    st.subheader(f"Subtotal: ₹{subtotal:,.2f}")
+                    if st.button("Add to Cart", key=f"add_cart_{p_id}", use_container_width=True):
+                        add_item_to_cart(p_id
