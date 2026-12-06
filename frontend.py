@@ -511,4 +511,362 @@ def view_storefront():
                 b1, b2 = st.columns(2)
                 with b1:
                     if st.button("Add to Cart", key=f"add_cart_{p_id}", use_container_width=True):
-                        add_item_to_cart(p_id
+                        add_item_to_cart(p_id, int(qty))
+                        set_banner("success", f"Added {int(qty)} × {p_name} to cart.")
+                        st.rerun()
+                with b2:
+                    if st.button("Buy Now", key=f"buy_now_{p_id}", type="primary", use_container_width=True):
+                        open_buy_now(p_id, int(qty))
+                        st.rerun()
+
+
+# -----------------------------------------------------------------------------
+# CART VIEW
+# -----------------------------------------------------------------------------
+def view_cart():
+    st.header("🛒 Shopping Cart")
+    prod_map = get_product_map()
+    active_entries = [(pid, qty) for pid, qty in st.session_state.cart.items() if pid in prod_map and qty > 0]
+
+    if not active_entries:
+        st.info("Your cart is empty.")
+        if st.button("Browse Storefront", type="primary"):
+            st.session_state.active_view = "storefront"
+            st.rerun()
+        return
+
+    for pid, qty in active_entries:
+        p_row = prod_map[pid]
+        u_price = unit_price_for(p_row)
+        line_sum = round(u_price * qty, 2)
+
+        with st.container(border=True):
+            c_img, c_info, c_qty, c_tot, c_rem = st.columns([1.2, 3, 1.4, 1.4, 1])
+            with c_img:
+                if p_row[7]:
+                    st.image(p_row[7], use_container_width=True)
+            with c_info:
+                st.markdown(f"**{p_row[1]}**")
+                st.caption(f"{p_row[2] or 'Standard'} · ₹{u_price:,.2f} each")
+            with c_qty:
+                new_qty = st.number_input("Qty", min_value=1, max_value=99, value=int(qty), key=f"cart_edit_{pid}")
+                if int(new_qty) != int(qty):
+                    st.session_state.cart[pid] = int(new_qty)
+                    st.rerun()
+            with c_tot:
+                st.markdown(f"**₹{line_sum:,.2f}**")
+            with c_rem:
+                if st.button("Remove", key=f"cart_rm_{pid}"):
+                    st.session_state.cart.pop(pid, None)
+                    st.rerun()
+
+    st.divider()
+    subtotal = cart_subtotal(prod_map)
+    st.subheader(f"Subtotal: ₹{subtotal:,.2f}")
+
+    a1, a2, a3 = st.columns([2, 1, 1])
+    with a1:
+        if st.button("Proceed to Checkout", type="primary", use_container_width=True):
+            open_cart_checkout()
+            st.rerun()
+    with a2:
+        if st.button("Continue Shopping", use_container_width=True):
+            st.session_state.active_view = "storefront"
+            st.rerun()
+    with a3:
+        if st.button("Clear Cart", use_container_width=True):
+            st.session_state.cart = {}
+            st.rerun()
+
+
+# -----------------------------------------------------------------------------
+# CHECKOUT & MAP VIEW
+# -----------------------------------------------------------------------------
+def render_delivery_address_builder():
+    st.subheader("📍 Delivery Address & Map Location")
+    st.caption("Fill in your delivery details and click the map to adjust coordinates.")
+
+    r1_c1, r1_c2 = st.columns(2)
+    with r1_c1:
+        full_name = st.text_input("Recipient Name*", placeholder="Enter full name")
+        phone = st.text_input("Phone Number*", placeholder="10-digit mobile number")
+        alt_phone = st.text_input("Alternate Phone (Optional)", placeholder="Optional contact number")
+        landmark = st.text_input("Landmark*", placeholder="Nearby landmark")
+    with r1_c2:
+        street = st.text_input("Street / Area*", placeholder="House or street details")
+        city = st.text_input("City*", value="Bengaluru")
+        state = st.text_input("State*", value="Karnataka")
+        country = st.text_input("Country*", value="India")
+        pin_code = st.text_input("PIN Code*", placeholder="e.g., 560037")
+
+    c_lat, c_lng = st.columns(2)
+    with c_lat:
+        lat_in = st.number_input("Latitude", value=float(st.session_state.map_lat), format="%.6f")
+    with c_lng:
+        lng_in = st.number_input("Longitude", value=float(st.session_state.map_lng), format="%.6f")
+
+    if lat_in != st.session_state.map_lat or lng_in != st.session_state.map_lng:
+        st.session_state.map_lat = float(lat_in)
+        st.session_state.map_lng = float(lng_in)
+
+    m = folium.Map(location=[st.session_state.map_lat, st.session_state.map_lng], zoom_start=15)
+    folium.Marker(
+        [st.session_state.map_lat, st.session_state.map_lng],
+        popup="Delivery Location",
+        tooltip="Click map to move pin",
+        icon=folium.Icon(color="red", icon="home"),
+    ).add_to(m)
+    m.add_child(folium.LatLngPopup())
+
+    map_data = st_folium(m, width=780, height=340, key="order_delivery_map")
+    if map_data and map_data.get("last_clicked"):
+        clicked_lat = round(float(map_data["last_clicked"]["lat"]), 6)
+        clicked_lng = round(float(map_data["last_clicked"]["lng"]), 6)
+        if clicked_lat != st.session_state.map_lat or clicked_lng != st.session_state.map_lng:
+            st.session_state.map_lat = clicked_lat
+            st.session_state.map_lng = clicked_lng
+            st.rerun()
+
+    base_addr = order_svc.input_address(
+        pin_code=pin_code.strip() or "000000",
+        city=city.strip() or "City",
+        state=state.strip() or "State",
+        country=country.strip() or "India",
+        phone_number=phone.strip() or "N/A",
+        alternate_number=alt_phone.strip() or "None",
+        landmark=landmark.strip() or street.strip() or "N/A",
+        name=full_name.strip() or st.session_state.user[1],
+    )
+    street_part = f"Street: {street.strip()}, " if street.strip() else ""
+    coord_part = f"GPS: ({st.session_state.map_lat:.6f}, {st.session_state.map_lng:.6f})"
+    combined_address = f"{street_part}{base_addr} | {coord_part}"
+    is_valid = bool(full_name.strip() and phone.strip() and (city.strip() or street.strip()))
+    return combined_address, is_valid
+
+
+def view_checkout():
+    st.header("🧾 Checkout")
+    prod_map = get_product_map()
+    items = [(pid, qty) for pid, qty in st.session_state.checkout_items if pid in prod_map and qty > 0]
+
+    if not items:
+        st.warning("No checkout items selected.")
+        if st.button("Return to Storefront"):
+            st.session_state.active_view = "storefront"
+            st.rerun()
+        return
+
+    with st.container(border=True):
+        st.subheader("Order Summary")
+        grand_total = 0.0
+        for pid, qty in items:
+            p_row = prod_map[pid]
+            u_price = unit_price_for(p_row)
+            line_total = round(u_price * qty, 2)
+            grand_total = round(grand_total + line_total, 2)
+            st.write(f"- **{p_row[1]}** × `{qty}` @ ₹{u_price:,.2f} = **₹{line_total:,.2f}**")
+        st.markdown(f"### Total: ₹{grand_total:,.2f}")
+
+    st.divider()
+    address_str, addr_valid = render_delivery_address_builder()
+    st.info(f"**Delivery Address:** {address_str}")
+
+    c_place, c_cancel = st.columns([2, 1])
+    with c_place:
+        if st.button("Place Order", type="primary", use_container_width=True):
+            if not addr_valid:
+                st.error("Please enter Recipient Name, Phone Number, and City or Street.")
+            else:
+                uid = st.session_state.user[0]
+                all_succeeded = True
+                for pid, qty in items:
+                    result = order_svc.place_order(uid, pid, int(qty), address_str)
+                    if "successfully" not in str(result).lower():
+                        all_succeeded = False
+                        st.error(result)
+                if all_succeeded:
+                    for pid, _ in items:
+                        st.session_state.cart.pop(pid, None)
+                    st.session_state.checkout_items = []
+                    st.session_state.active_view = "my_orders"
+                    set_banner("success", "Order placed successfully!")
+                    st.rerun()
+    with c_cancel:
+        if st.button("Cancel", use_container_width=True):
+            st.session_state.active_view = "storefront"
+            st.rerun()
+
+
+# -----------------------------------------------------------------------------
+# MY ORDERS VIEW
+# -----------------------------------------------------------------------------
+def view_my_orders():
+    st.header("📦 My Orders")
+    uid = st.session_state.user[0]
+    result = order_svc.get_user_orders(uid)
+
+    if isinstance(result, str) or not result:
+        st.info(result if isinstance(result, str) else "No orders found.")
+        if st.button("Browse Storefront", type="primary"):
+            st.session_state.active_view = "storefront"
+            st.rerun()
+        return
+
+    prod_map = get_product_map()
+    for row in result:
+        order_id, _, prod_id, qty, total_price, order_date, status, addr = row
+        prod_title = prod_map[prod_id][1] if prod_id in prod_map else f"Product #{prod_id}"
+
+        with st.container(border=True):
+            top_l, top_r = st.columns([4, 1])
+            with top_l:
+                st.markdown(f"**Order #{order_id} — {prod_title}**")
+                st.write(f"Qty: `{qty}` · Total: **₹{float(total_price):,.2f}** · Status: `{status or 'Pending'}`")
+                st.caption(f"Date: {order_date} · Address: {addr}")
+            with top_r:
+                if st.button("Cancel Order", key=f"cancel_order_{order_id}", use_container_width=True):
+                    msg = order_svc.cancel_order(order_id, uid)
+                    set_banner("info", msg)
+                    st.rerun()
+
+
+# -----------------------------------------------------------------------------
+# ADMIN STUDIO VIEW
+# -----------------------------------------------------------------------------
+def view_admin_studio():
+    if not (st.session_state.user and st.session_state.is_admin_session):
+        st.error("Access restricted to Admin Manager.")
+        if st.button("Go to Login"):
+            st.session_state.active_view = "login"
+            st.rerun()
+        return
+
+    st.markdown(
+        """
+        <div class="store-header">
+            <span class="store-tag">Admin Studio</span>
+            <h2>Catalog & Orders</h2>
+            <p>Add new items, update pricing or discounts, and view customer orders.</p>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    tab_add, tab_manage, tab_all_orders = st.tabs(
+        ["➕ Add Product", "🛠️ Manage Products", "📋 All Orders"]
+    )
+
+    with tab_add:
+        with st.form("create_product_form", clear_on_submit=True):
+            p_name = st.text_input("Product Name*")
+            p_brand = st.text_input("Brand Name")
+            c1, c2 = st.columns(2)
+            with c1:
+                p_price = st.number_input("Base Price (₹)*", min_value=0.0, value=299.0, step=10.0)
+            with c2:
+                p_discount = st.number_input("Discount (%)", min_value=0.0, max_value=100.0, value=0.0, step=1.0)
+            p_desc = st.text_area("Description")
+            p_image = st.file_uploader("Product Image", type=["png", "jpg", "jpeg", "webp"])
+            submitted = st.form_submit_button("Save Product", type="primary", use_container_width=True)
+
+            if submitted:
+                if not p_name.strip():
+                    st.error("Product name is required.")
+                else:
+                    img_bytes = p_image.getvalue() if p_image is not None else None
+                    prod_svc.add_product(
+                        name=p_name.strip(),
+                        price=float(p_price),
+                        description=p_desc.strip(),
+                        brand=p_brand.strip(),
+                        image=img_bytes,
+                        discount=float(p_discount),
+                    )
+                    st.success(f"Added **{p_name.strip()}**.")
+
+    with tab_manage:
+        catalog = prod_svc.get_all_products()
+        if not catalog:
+            st.info("No products in catalog.")
+        for p_row in catalog:
+            pid, pname, pbrand, pprice, pdisc, _, pdesc, _ = p_row
+            with st.container(border=True):
+                st.markdown(
+                    f"**#{pid} · {pname}** ({pbrand or 'No Brand'}) — "
+                    f"Base: ₹{float(pprice):,.2f} · Discount: {float(pdisc):.1f}% · "
+                    f"Final: ₹{unit_price_for(p_row):,.2f}"
+                )
+                if pdesc:
+                    st.caption(pdesc)
+
+                u1, u2, u3, u4 = st.columns([2, 2, 1.2, 1.2])
+                with u1:
+                    field_choice = st.selectbox(
+                        "Field",
+                        ["name", "product_price", "product_discount", "product_description"],
+                        key=f"upd_field_{pid}",
+                    )
+                with u2:
+                    new_value_in = st.text_input("New Value", key=f"upd_val_{pid}")
+                with u3:
+                    st.write("")
+                    st.write("")
+                    if st.button("Update", key=f"upd_btn_{pid}", use_container_width=True):
+                        try:
+                            prod_svc.update_product(pid, field_choice, new_value_in)
+                            set_banner("success", f"Updated {field_choice} for Product #{pid}.")
+                            st.rerun()
+                        except Exception as exc:
+                            st.error(f"Update failed: {exc}")
+                with u4:
+                    st.write("")
+                    st.write("")
+                    if st.button("Delete", key=f"del_btn_{pid}", use_container_width=True):
+                        prod_svc.remove_product(pid)
+                        set_banner("warning", f"Deleted Product #{pid}.")
+                        st.rerun()
+
+    with tab_all_orders:
+        manager = AdminCredentials(ADMIN_USERNAME, ADMIN_PASSWORD)
+        orders_data = order_svc.get_all_orders(manager)
+        if not orders_data or isinstance(orders_data, str):
+            st.info("No orders found.")
+        else:
+            table_rows = [
+                {
+                    "Order ID": r[0],
+                    "User ID": r[1],
+                    "Product ID": r[2],
+                    "Qty": r[3],
+                    "Total (₹)": r[4],
+                    "Order Date": r[5],
+                    "Status": r[6],
+                    "Address": r[7],
+                }
+                for r in orders_data
+            ]
+            st.dataframe(table_rows, use_container_width=True, hide_index=True)
+
+
+# -----------------------------------------------------------------------------
+# ROUTER
+# -----------------------------------------------------------------------------
+show_banner()
+
+if st.session_state.user is None:
+    view_login()
+else:
+    render_navigation()
+    page = st.session_state.active_view
+    if page == "storefront":
+        view_storefront()
+    elif page == "cart":
+        view_cart()
+    elif page == "checkout":
+        view_checkout()
+    elif page == "my_orders":
+        view_my_orders()
+    elif page == "admin":
+        view_admin_studio()
+    else:
+        view_login()
