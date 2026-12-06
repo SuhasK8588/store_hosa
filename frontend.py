@@ -11,7 +11,7 @@ from product import product
 # PAGE CONFIGURATION
 # -----------------------------------------------------------------------------
 st.set_page_config(
-    page_title="Suhas Store — Official Web Store",
+    page_title="Store",
     page_icon="🛍️",
     layout="wide",
     initial_sidebar_state="expanded",
@@ -19,7 +19,7 @@ st.set_page_config(
 
 ADMIN_USERNAME = "suhas_k"
 ADMIN_PASSWORD = "Suhas@123"
-ADMIN_EMAIL = "admin@suhasstore.com"
+ADMIN_EMAIL = "admin@store.local"
 
 
 class AdminCredentials:
@@ -29,15 +29,18 @@ class AdminCredentials:
 
 
 def _seed_admin_if_needed(auth_client):
-    """Ensures the admin user exists without breaking on signature differences."""
-    if not auth_client.authenticate(ADMIN_USERNAME, ADMIN_PASSWORD):
-        try:
-            auth_client.register_user(ADMIN_USERNAME, ADMIN_PASSWORD, ADMIN_EMAIL)
-        except TypeError:
+    """Ensures the admin user exists safely without raising signature/DB errors."""
+    try:
+        if not auth_client.authenticate(ADMIN_USERNAME, ADMIN_PASSWORD):
             try:
-                auth_client.register_user(ADMIN_USERNAME, ADMIN_PASSWORD, email=ADMIN_EMAIL)
+                auth_client.register_user(ADMIN_USERNAME, ADMIN_PASSWORD, ADMIN_EMAIL)
             except TypeError:
-                auth_client.register_user(ADMIN_USERNAME, ADMIN_PASSWORD)
+                try:
+                    auth_client.register_user(ADMIN_USERNAME, ADMIN_PASSWORD, email=ADMIN_EMAIL)
+                except TypeError:
+                    auth_client.register_user(ADMIN_USERNAME, ADMIN_PASSWORD)
+    except Exception:
+        pass
 
 
 # -----------------------------------------------------------------------------
@@ -62,9 +65,12 @@ def verify_and_get_admin(username: str, password: str):
 
     _seed_admin_if_needed(auth_svc)
 
-    user_row = auth_svc.login_user(ADMIN_USERNAME, ADMIN_PASSWORD)
-    if user_row:
-        return user_row
+    try:
+        user_row = auth_svc.login_user(ADMIN_USERNAME, ADMIN_PASSWORD)
+        if user_row:
+            return user_row
+    except Exception:
+        pass
 
     return (0, ADMIN_USERNAME, "admin_verified", ADMIN_EMAIL)
 
@@ -103,90 +109,132 @@ def show_banner():
 
 
 # -----------------------------------------------------------------------------
-# BALANCED UI STYLING
+# REFINED STORE UI STYLING
 # -----------------------------------------------------------------------------
 def apply_styles():
     is_admin = st.session_state.is_admin_session and st.session_state.active_view == "admin"
-    banner_bg = (
-        "linear-gradient(135deg, #111827 0%, #1f2937 100%)"
+    header_gradient = (
+        "linear-gradient(120deg, #18181b 0%, #27272a 55%, #3f3f46 100%)"
         if is_admin
-        else "linear-gradient(135deg, #0f172a 0%, #1d4ed8 100%)"
+        else "linear-gradient(120deg, #0f172a 0%, #1e40af 60%, #2563eb 100%)"
     )
 
     st.markdown(
         f"""
         <style>
-        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
+        @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
 
         html, body, [class*="css"] {{
-            font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+            font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
         }}
-        .store-header {{
-            background: {banner_bg};
+
+        .block-container {{
+            padding-top: 1.5rem;
+            padding-bottom: 2.5rem;
+        }}
+
+        .store-banner {{
+            background: {header_gradient};
             color: #ffffff;
-            padding: 1.5rem 1.85rem;
-            border-radius: 14px;
-            margin-bottom: 1.25rem;
+            padding: 1.65rem 2rem;
+            border-radius: 16px;
+            margin-bottom: 1.35rem;
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            box-shadow: 0 10px 25px -10px rgba(15, 23, 42, 0.35);
         }}
-        .store-header h1, .store-header h2 {{
+        .store-banner h1, .store-banner h2 {{
             color: #ffffff !important;
-            margin: 0.25rem 0 0.35rem 0;
+            margin: 0.35rem 0 0.35rem 0;
             font-weight: 800;
+            letter-spacing: -0.02em;
         }}
-        .store-header p {{
+        .store-banner p {{
             color: #e2e8f0 !important;
             margin: 0;
-            font-size: 0.95rem;
+            font-size: 0.96rem;
         }}
-        .store-tag {{
+        .store-pill {{
             display: inline-block;
             background: rgba(255, 255, 255, 0.16);
             color: #ffffff;
             font-size: 0.72rem;
             font-weight: 700;
-            letter-spacing: 0.05em;
+            letter-spacing: 0.06em;
             text-transform: uppercase;
-            padding: 3px 10px;
+            padding: 4px 11px;
             border-radius: 999px;
         }}
-        .card-brand {{
+
+        div[data-testid="stMetric"] {{
+            background: #ffffff;
+            border: 1px solid #e2e8f0;
+            border-radius: 12px;
+            padding: 0.85rem 1rem;
+            box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+        }}
+        div[data-testid="stMetric"] label,
+        div[data-testid="stMetric"] [data-testid="stMetricValue"] {{
+            color: #0f172a !important;
+        }}
+
+        .p-brand {{
             font-size: 0.72rem;
             font-weight: 700;
+            letter-spacing: 0.06em;
             text-transform: uppercase;
             color: #2563eb;
-            letter-spacing: 0.04em;
+            margin-top: 0.35rem;
         }}
-        .card-title {{
-            font-size: 1.05rem;
+        .p-name {{
+            font-size: 1.08rem;
             font-weight: 700;
+            color: #0f172a;
             margin: 2px 0 6px 0;
+            line-height: 1.3;
         }}
-        .card-price {{
-            font-size: 1.2rem;
+        .p-price-wrap {{
+            display: flex;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 6px;
+            margin-bottom: 8px;
+        }}
+        .p-price {{
+            font-size: 1.22rem;
             font-weight: 800;
-            margin-bottom: 6px;
+            color: #0f172a;
         }}
-        .card-mrp {{
+        .p-mrp {{
             text-decoration: line-through;
-            color: #64748b;
+            color: #94a3b8;
             font-size: 0.88rem;
             font-weight: 500;
-            margin-left: 6px;
         }}
-        .card-off {{
+        .p-off {{
             background: #dcfce7;
-            color: #166534;
+            color: #15803d;
             font-size: 0.72rem;
             font-weight: 700;
             padding: 2px 8px;
             border-radius: 999px;
-            margin-left: 6px;
         }}
-        .card-desc {{
+        .p-desc {{
             font-size: 0.86rem;
             color: #475569;
             margin-bottom: 10px;
             min-height: 36px;
+        }}
+        .p-placeholder {{
+            height: 150px;
+            border-radius: 10px;
+            background: linear-gradient(135deg, #f8fafc 0%, #e2e8f0 100%);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: #64748b;
+            font-size: 0.85rem;
+            font-weight: 600;
+            margin-bottom: 6px;
         }}
         </style>
         """,
@@ -201,7 +249,11 @@ apply_styles()
 # HELPERS
 # -----------------------------------------------------------------------------
 def get_product_map():
-    return {row[0]: row for row in prod_svc.get_all_products()}
+    try:
+        rows = prod_svc.get_all_products() or []
+    except Exception:
+        rows = []
+    return {row[0]: row for row in rows}
 
 
 def unit_price_for(p_row):
@@ -263,8 +315,8 @@ def render_navigation():
     subtotal = cart_subtotal(prod_map)
 
     with st.sidebar:
-        st.markdown("### 🛍️ Suhas Store")
-        role_label = "Admin Manager" if st.session_state.is_admin_session else "Customer"
+        st.markdown("### 🛍️ Store")
+        role_label = "Admin" if st.session_state.is_admin_session else "Customer"
         st.caption(f"**{user_row[1]}** · {role_label}")
         st.divider()
 
@@ -274,7 +326,7 @@ def render_navigation():
             ("my_orders", "📦 My Orders"),
         ]
         if st.session_state.is_admin_session:
-            nav_options.append(("admin", "⚙️ Admin Studio"))
+            nav_options.append(("admin", "⚙️ Admin"))
 
         for view_key, label in nav_options:
             is_current = st.session_state.active_view == view_key
@@ -300,10 +352,10 @@ def render_navigation():
 def view_login():
     st.markdown(
         """
-        <div class="store-header">
-            <span class="store-tag">Official Web Store</span>
-            <h1>Suhas Store</h1>
-            <p>Browse quality products, apply instant discounts, and pin exact delivery locations.</p>
+        <div class="store-banner">
+            <span class="store-pill">Welcome</span>
+            <h1>Store</h1>
+            <p>Shop products, apply discounts, and set your delivery location on the map.</p>
         </div>
         """,
         unsafe_allow_html=True,
@@ -331,7 +383,7 @@ def view_login():
 
         with tab_login:
             with st.container(border=True):
-                st.subheader("Customer Sign In")
+                st.subheader("Sign In")
                 with st.form("signin_form"):
                     username = st.text_input("Username", placeholder="Enter your username")
                     password = st.text_input("Password", type="password", placeholder="Enter your password")
@@ -347,12 +399,15 @@ def view_login():
                                 st.session_state.user = admin_user
                                 st.session_state.is_admin_session = True
                                 st.session_state.active_view = "admin"
-                                set_banner("success", f"Welcome back, {clean_user}!")
+                                set_banner("success", f"Signed in as {clean_user}.")
                                 st.rerun()
                             else:
                                 st.error("Invalid admin password.")
                         else:
-                            user_record = auth_svc.login_user(clean_user, password)
+                            try:
+                                user_record = auth_svc.login_user(clean_user, password)
+                            except Exception:
+                                user_record = None
                             if user_record:
                                 st.session_state.user = user_record
                                 st.session_state.is_admin_session = False
@@ -400,11 +455,11 @@ def view_login():
         with tab_admin:
             with st.container(border=True):
                 st.subheader("Admin Login")
-                st.caption("Restricted to store administrator account.")
+                st.caption("Sign in with administrator credentials.")
                 with st.form("admin_signin_form"):
-                    adm_user = st.text_input("Admin Username", placeholder="suhas_k")
+                    adm_user = st.text_input("Admin Username", placeholder="Enter admin username")
                     adm_pass = st.text_input("Admin Password", type="password", placeholder="Enter admin password")
-                    submit_adm = st.form_submit_button("Sign In to Admin Studio", type="primary", use_container_width=True)
+                    submit_adm = st.form_submit_button("Sign In", type="primary", use_container_width=True)
 
                     if submit_adm:
                         admin_user = verify_and_get_admin(adm_user.strip(), adm_pass)
@@ -422,16 +477,23 @@ def view_login():
 # STOREFRONT VIEW
 # -----------------------------------------------------------------------------
 def view_storefront():
-    products_list = prod_svc.get_all_products()
-    user_orders = order_svc.get_user_orders(st.session_state.user[0])
-    active_orders_count = 0 if isinstance(user_orders, str) else len(user_orders)
+    try:
+        products_list = prod_svc.get_all_products() or []
+    except Exception:
+        products_list = []
+
+    try:
+        user_orders = order_svc.get_user_orders(st.session_state.user[0])
+        active_orders_count = 0 if isinstance(user_orders, str) or not user_orders else len(user_orders)
+    except Exception:
+        active_orders_count = 0
 
     st.markdown(
         """
-        <div class="store-header">
-            <span class="store-tag">Catalog</span>
+        <div class="store-banner">
+            <span class="store-pill">Catalog</span>
             <h2>Explore Products</h2>
-            <p>Compare prices, apply item quantities, and check out with map-based delivery.</p>
+            <p>Browse items, check discounts, add to cart, or order directly.</p>
         </div>
         """,
         unsafe_allow_html=True,
@@ -447,7 +509,7 @@ def view_storefront():
     if not products_list:
         st.info("No products are listed yet.")
         if st.session_state.is_admin_session:
-            if st.button("Add Product in Admin Studio", type="primary"):
+            if st.button("Add Product", type="primary"):
                 st.session_state.active_view = "admin"
                 st.rerun()
         return
@@ -489,20 +551,22 @@ def view_storefront():
             with st.container(border=True):
                 if p_img:
                     st.image(p_img, use_container_width=True)
+                else:
+                    st.markdown('<div class="p-placeholder">No Image</div>', unsafe_allow_html=True)
 
-                price_extra = ""
-                if disc_val > 0:
-                    price_extra = (
-                        f'<span class="card-mrp">₹{base_val:,.2f}</span>'
-                        f'<span class="card-off">{disc_val:.0f}% OFF</span>'
-                    )
+                mrp_html = f'<span class="p-mrp">₹{base_val:,.2f}</span>' if disc_val > 0 else ""
+                off_html = f'<span class="p-off">{disc_val:.0f}% OFF</span>' if disc_val > 0 else ""
 
                 st.markdown(
                     f"""
-                    <div class="card-brand">{p_brand or "Suhas Store"}</div>
-                    <div class="card-title">{p_name}</div>
-                    <div class="card-price">₹{now_price:,.2f}{price_extra}</div>
-                    <div class="card-desc">{(p_desc or "Available now.")[:95]}</div>
+                    <div class="p-brand">{p_brand or "Store"}</div>
+                    <div class="p-name">{p_name}</div>
+                    <div class="p-price-wrap">
+                        <span class="p-price">₹{now_price:,.2f}</span>
+                        {mrp_html}
+                        {off_html}
+                    </div>
+                    <div class="p-desc">{(p_desc or "Available now.")[:95]}</div>
                     """,
                     unsafe_allow_html=True,
                 )
@@ -547,7 +611,7 @@ def view_cart():
                     st.image(p_row[7], use_container_width=True)
             with c_info:
                 st.markdown(f"**{p_row[1]}**")
-                st.caption(f"{p_row[2] or 'Standard'} · ₹{u_price:,.2f} each")
+                st.caption(f"{p_row[2] or 'Store'} · ₹{u_price:,.2f} each")
             with c_qty:
                 new_qty = st.number_input("Qty", min_value=1, max_value=99, value=int(qty), key=f"cart_edit_{pid}")
                 if int(new_qty) != int(qty):
@@ -584,7 +648,7 @@ def view_cart():
 # -----------------------------------------------------------------------------
 def render_delivery_address_builder():
     st.subheader("📍 Delivery Address & Map Location")
-    st.caption("Fill in your delivery details and click the map to adjust coordinates.")
+    st.caption("Enter delivery details and click on the map to set your pin.")
 
     r1_c1, r1_c2 = st.columns(2)
     with r1_c1:
@@ -703,7 +767,11 @@ def view_checkout():
 def view_my_orders():
     st.header("📦 My Orders")
     uid = st.session_state.user[0]
-    result = order_svc.get_user_orders(uid)
+    try:
+        result = order_svc.get_user_orders(uid)
+    except Exception as exc:
+        st.error(f"Could not load orders: {exc}")
+        return
 
     if isinstance(result, str) or not result:
         st.info(result if isinstance(result, str) else "No orders found.")
@@ -731,11 +799,11 @@ def view_my_orders():
 
 
 # -----------------------------------------------------------------------------
-# ADMIN STUDIO VIEW
+# ADMIN VIEW
 # -----------------------------------------------------------------------------
 def view_admin_studio():
     if not (st.session_state.user and st.session_state.is_admin_session):
-        st.error("Access restricted to Admin Manager.")
+        st.error("Access restricted to Admin.")
         if st.button("Go to Login"):
             st.session_state.active_view = "login"
             st.rerun()
@@ -743,10 +811,10 @@ def view_admin_studio():
 
     st.markdown(
         """
-        <div class="store-header">
-            <span class="store-tag">Admin Studio</span>
+        <div class="store-banner">
+            <span class="store-pill">Admin</span>
             <h2>Catalog & Orders</h2>
-            <p>Add new items, update pricing or discounts, and view customer orders.</p>
+            <p>Add products, update prices or discounts, and review customer orders.</p>
         </div>
         """,
         unsafe_allow_html=True,
@@ -785,7 +853,7 @@ def view_admin_studio():
                     st.success(f"Added **{p_name.strip()}**.")
 
     with tab_manage:
-        catalog = prod_svc.get_all_products()
+        catalog = prod_svc.get_all_products() or []
         if not catalog:
             st.info("No products in catalog.")
         for p_row in catalog:
@@ -828,9 +896,14 @@ def view_admin_studio():
 
     with tab_all_orders:
         manager = AdminCredentials(ADMIN_USERNAME, ADMIN_PASSWORD)
-        orders_data = order_svc.get_all_orders(manager)
+        try:
+            orders_data = order_svc.get_all_orders(manager)
+        except Exception as exc:
+            st.error(f"Could not fetch orders: {exc}")
+            orders_data = None
+
         if not orders_data or isinstance(orders_data, str):
-            st.info("No orders found.")
+            st.info(orders_data if isinstance(orders_data, str) else "No orders found.")
         else:
             table_rows = [
                 {
